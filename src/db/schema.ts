@@ -444,6 +444,8 @@ export const customers = pgTable('customers', {
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
   name: text('name').notNull(),
+  /** Account deleted by the customer: name and email erased, can't log in. */
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 
@@ -715,3 +717,34 @@ export const loyaltyMilestoneAwards = pgTable(
   },
   (t) => [primaryKey({ columns: [t.customerId, t.branchId, t.milestoneId, t.month] })],
 );
+
+// ── Accounts: team invitations, email changes ──────────────────
+
+/** The owner invites a manager to the owner area: a link by email, valid 7 days, used once. */
+export const ownerInvitations = pgTable('owner_invitations', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  role: text('role', { enum: ownerRoles }).notNull().default('manager'),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdBy: uuid('created_by'),
+  createdAt: createdAt(),
+});
+
+/** "Change my email": applied only when the link sent to the NEW address is opened. */
+export const emailChanges = pgTable('email_changes', {
+  id: uuid('id').primaryKey(),
+  kind: text('kind', { enum: ['owner', 'customer'] }).notNull(),
+  userId: uuid('user_id').notNull(),
+  newEmail: text('new_email').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: createdAt(),
+});

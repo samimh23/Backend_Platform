@@ -182,6 +182,13 @@ export class CustomersService {
     return view(c);
   }
 
+  /** A fresh session (after a password change: the other devices are logged out). */
+  async sessionFor(customerId: string): Promise<CustomerAuthResult> {
+    const c = await this.repo.findById(customerId);
+    if (!c) throw Errors.unauthorized();
+    return this.issue(c);
+  }
+
   private async issue(c: CustomerRecord): Promise<CustomerAuthResult> {
     const refreshToken = newToken();
     await this.repo.saveRefreshToken({

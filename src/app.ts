@@ -2,6 +2,7 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { Db } from './db/client.js';
+import { AccountService, accountRoutes, DrizzleAccountRepo, type AccountRepo } from './modules/account/account.js';
 import { DrizzleAuthRepo, type AuthRepo } from './modules/auth/auth.repo.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService, type OwnerContext } from './modules/auth/auth.service.js';
@@ -47,6 +48,7 @@ import { CustomerTokenService, TokenService } from './shared/tokens.js';
 /** All services, wired once here. Routes only call them. */
 export interface Services {
   health: HealthService;
+  account: AccountService;
   auth: AuthService;
   business: BusinessService;
   cash: CashService;
@@ -86,6 +88,7 @@ declare module 'fastify' {
 /** Repos the app needs. Tests pass in-memory fakes; production builds them from the db. */
 export interface Repos {
   health: HealthRepo;
+  account: AccountRepo;
   auth: AuthRepo;
   business: BusinessRepo;
   cash: CashRepo;
@@ -108,6 +111,7 @@ export interface Repos {
 export function reposFromDb(db: Db): Repos {
   return {
     health: new DrizzleHealthRepo(db),
+    account: new DrizzleAccountRepo(db),
     auth: new DrizzleAuthRepo(db),
     business: new DrizzleBusinessRepo(db),
     cash: new DrizzleCashRepo(db),
@@ -157,20 +161,23 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
   const notifications = new NotificationsService(repos.notifications, logError);
   const club = new ClubService(repos.club, undefined, notifications);
   const sales = new SalesService(repos.sales);
+  const authService = new AuthService(repos.auth, passwords, tokens, auth.refreshTtlDays);
+  const customersService = new CustomersService(
+    repos.customers,
+    passwords,
+    new CustomerTokenService(auth.jwtSecret, auth.accessTtlMinutes * 60),
+    auth.refreshTtlDays,
+  );
   const stock = new StockService(repos.stock);
   const services: Services = {
     health: new HealthService(repos.health),
-    auth: new AuthService(repos.auth, passwords, tokens, auth.refreshTtlDays),
+    auth: authService,
+    account: new AccountService(repos.account, passwords, mail, webUrl, authService, customersService, logError),
     business: new BusinessService(repos.business),
     cash: new CashService(repos.cash),
     catalog: new CatalogService(repos.catalog),
     club,
-    customers: new CustomersService(
-      repos.customers,
-      passwords,
-      new CustomerTokenService(auth.jwtSecret, auth.accessTtlMinutes * 60),
-      auth.refreshTtlDays,
-    ),
+    customers: customersService,
     dailySummary: new DailySummaryService(repos.dailySummary, sales, stock, mail, webUrl, logError),
     devices: new DevicesService(repos.devices),
     floor: new FloorService(repos.floor),
@@ -230,6 +237,7 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
   await app.register(passwordResetRoutes);
   await app.register(dailySummaryRoutes);
   await app.register(notificationRoutes);
+  await app.register(accountRoutes);
 
   return app;
 }

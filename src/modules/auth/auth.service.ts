@@ -120,6 +120,13 @@ export class AuthService {
     };
   }
 
+  /** A fresh session for this user (after accepting an invitation, or a password change). */
+  async sessionFor(userId: string): Promise<AuthResult> {
+    const user = await this.repo.findUserById(userId);
+    if (!user) throw Errors.unauthorized();
+    return this.issueTokens(user);
+  }
+
   private async issueTokens(user: UserRecord): Promise<AuthResult> {
     const refreshToken = newToken();
     await this.repo.saveRefreshToken({

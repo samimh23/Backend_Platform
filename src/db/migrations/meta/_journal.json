@@ -141,6 +141,13 @@
       "when": 1795365291280,
       "tag": "0019_backfill_loyalty_spent",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796332935847,
+      "tag": "0020_regular_tempest",
+      "breakpoints": true
     }
   ]
 }

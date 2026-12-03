@@ -26,6 +26,7 @@ import { ownerNotices, stockLowNotice } from '../src/modules/notifications/sales
 import { todayInTunis } from '../src/modules/sales/sales.service.js';
 import { crossedLow, type CrossedLow } from '../src/modules/stock/stock.js';
 import { reverseLoyaltyForRefund, type LoyaltyRefundStore } from '../src/modules/loyalty/refund.js';
+import type { AccountKind as AcctKind, AccountRepo, Invitation } from '../src/modules/account/account.js';
 
 /** In-memory repos: test HTTP + services without Postgres. */
 
@@ -1068,6 +1069,93 @@ export function fakeRefundStore(loyalty: FakeLoyaltyRepo, club: FakeClubRepo): L
   };
 }
 
+export class FakeAccountRepo implements AccountRepo {
+  invitations: (Invitation & { tokenHash: string; acceptedAt: Date | null; cancelledAt: Date | null })[] = [];
+  emailChanges: { id: string; kind: AcctKind; userId: string; newEmail: string; tokenHash: string; expiresAt: Date; usedAt: Date | null }[] = [];
+  constructor(
+    private readonly auth: FakeAuthRepo,
+    private readonly customers: FakeCustomersRepo,
+    private readonly club: FakeClubRepo,
+    private readonly notifications: FakeNotificationsRepo,
+  ) {}
+  async team(tenantId: string) {
+    return {
+      members: this.auth.users.filter((u) => u.tenantId === tenantId).map(({ id, name, email, role }) => ({ id, name, email, role })),
+      invitations: this.invitations
+        .filter((i) => i.tenantId === tenantId && !i.acceptedAt && !i.cancelledAt && i.expiresAt > new Date())
+        .map(({ id, email, name, expiresAt }) => ({ id, email, name, expiresAt })),
+    };
+  }
+  async businessName(tenantId: string) {
+    return this.auth.tenants.find((t) => t.id === tenantId)?.name ?? null;
+  }
+  async ownerEmailTaken(email: string) {
+    return this.auth.users.some((u) => u.email === email);
+  }
+  async customerEmailTaken(email: string) {
+    return this.customers.customers.some((c) => c.email === email);
+  }
+  async createInvitation(i: Invitation & { tokenHash: string }) {
+    this.invitations.push({ ...i, acceptedAt: null, cancelledAt: null });
+  }
+  async liveInvitation(tokenHash: string, now: Date) {
+    return this.invitations.find((i) => i.tokenHash === tokenHash && !i.acceptedAt && !i.cancelledAt && i.expiresAt > now) ?? null;
+  }
+  async acceptInvitation(inv: Invitation, user: { id: string; passwordHash: string }, now: Date) {
+    const i = this.invitations.find((x) => x.id === inv.id);
+    if (!i || i.acceptedAt || this.auth.users.some((u) => u.email === inv.email)) return false;
+    i.acceptedAt = now;
+    this.auth.users.push({ id: user.id, tenantId: inv.tenantId, email: inv.email, name: inv.name, passwordHash: user.passwordHash, role: 'manager' });
+    return true;
+  }
+  async cancelInvitation(id: string, tenantId: string, now: Date) {
+    const i = this.invitations.find((x) => x.id === id && x.tenantId === tenantId && !x.acceptedAt);
+    if (i) i.cancelledAt = now;
+    return !!i;
+  }
+  async removeManager(userId: string, tenantId: string) {
+    const u = this.auth.users.find((x) => x.id === userId && x.tenantId === tenantId && x.role !== 'owner');
+    if (!u) return false;
+    this.auth.users = this.auth.users.filter((x) => x.id !== userId);
+    this.auth.tokens = this.auth.tokens.filter((t) => t.userId !== userId);
+    return true;
+  }
+  private find(kind: AcctKind, id: string) {
+    return kind === 'owner' ? this.auth.users.find((u) => u.id === id) : this.customers.customers.find((c) => c.id === id);
+  }
+  async user(kind: AcctKind, id: string) {
+    const u = this.find(kind, id);
+    return u ? { id: u.id, name: u.name, email: u.email, passwordHash: u.passwordHash } : null;
+  }
+  async setName(kind: AcctKind, id: string, name: string) {
+    this.find(kind, id)!.name = name;
+  }
+  async setPassword(kind: AcctKind, id: string, passwordHash: string, now: Date) {
+    this.find(kind, id)!.passwordHash = passwordHash;
+    if (kind === 'owner') for (const t of this.auth.tokens) if (t.userId === id && !t.revokedAt) t.revokedAt = now;
+    if (kind === 'customer') for (const t of this.customers.tokens) if (t.customerId === id && !t.revokedAt) t.revokedAt = now;
+  }
+  async createEmailChange(c: { id: string; kind: AcctKind; userId: string; newEmail: string; tokenHash: string; expiresAt: Date }) {
+    this.emailChanges.push({ ...c, usedAt: null });
+  }
+  async useEmailChange(tokenHash: string, now: Date) {
+    const c = this.emailChanges.find((x) => x.tokenHash === tokenHash && !x.usedAt && x.expiresAt > now);
+    if (!c) return null;
+    if (await (c.kind === 'owner' ? this.ownerEmailTaken(c.newEmail) : this.customerEmailTaken(c.newEmail))) return 'taken' as const;
+    c.usedAt = now;
+    this.find(c.kind, c.userId)!.email = c.newEmail;
+    return { kind: c.kind };
+  }
+  async deleteCustomer(id: string, now: Date) {
+    const c = this.customers.customers.find((x) => x.id === id)!;
+    Object.assign(c, { name: 'Client supprimé', email: `deleted-${id}@deleted.invalid`, passwordHash: '!deleted', deletedAt: now });
+    this.customers.tokens = this.customers.tokens.filter((t) => t.customerId !== id);
+    for (const k of [...this.club.consents.keys()]) if (k.startsWith(`${id}|`)) this.club.consents.delete(k);
+    this.club.gifts = this.club.gifts.filter((g) => !(g.customerId === id && !g.usedAt));
+    this.notifications.rows = this.notifications.rows.filter((n) => !(n.recipientKind === 'customer' && n.recipientId === id));
+  }
+}
+
 export function fakeRepos() {
   const auth = new FakeAuthRepo();
   const devices = new FakeDevicesRepo(auth);
@@ -1091,9 +1179,11 @@ export function fakeRepos() {
   const passwordResets = new FakePasswordResetRepo(auth, customers);
   const notifications = new FakeNotificationsRepo(auth);
   sales.notifications = notifications;
+  const account = new FakeAccountRepo(auth, customers, club, notifications);
   const dailySummary = new FakeDailySummaryRepo(auth);
   const repos: Repos = {
     health: { ping: async () => {} },
+    account,
     auth,
     business,
     cash,
@@ -1112,7 +1202,7 @@ export function fakeRepos() {
     stock,
     sync,
   };
-  return { repos, devices, sync, auth, catalog, sales, staff, floor, business, customers, loyalty, redemptions, stock, club, passwordResets, dailySummary, notifications };
+  return { repos, devices, sync, auth, catalog, sales, staff, floor, business, customers, loyalty, redemptions, stock, club, passwordResets, dailySummary, notifications, account };
 }
 
 /** Fast, NOT secure — only so tests don't spend time on argon2. Auth tests use the real one. */

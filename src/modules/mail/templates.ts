@@ -112,3 +112,39 @@ ${d.discounts > 0 ? row('Remises & offerts', dt(d.discounts)) : ''}
     ].join('\n'),
   };
 }
+
+export function invitationEmail(p: { to: string; name: string; businessName: string; inviterName: string; link: string; days: number }): Email {
+  const subject = `${p.inviterName} vous invite à gérer ${p.businessName} sur Kahwti`;
+  return {
+    to: p.to,
+    toName: p.name,
+    subject,
+    html: layout(
+      subject,
+      `<p>Bonjour ${esc(p.name)},</p>
+<p>${esc(p.inviterName)} vous donne accès à l’espace de gestion de <strong>${esc(p.businessName)}</strong> : ventes, clôtures de caisse, menu, stock…</p>
+${button(p.link, 'Accepter et choisir mon mot de passe')}
+<p style="color:#57534e">Ce lien est valable ${p.days} jours.</p>`,
+      'Vous ne connaissez pas cette personne ? Ignorez cet email : rien ne se passera.',
+    ),
+    text: `Bonjour ${p.name},\n\n${p.inviterName} vous donne accès à l'espace de gestion de ${p.businessName} sur Kahwti.\nAcceptez et choisissez votre mot de passe (lien valable ${p.days} jours) :\n${p.link}\n\nVous ne connaissez pas cette personne ? Ignorez cet email.`,
+  };
+}
+
+export function emailChangeEmail(p: { to: string; name: string; link: string; minutes: number }): Email {
+  const subject = 'Confirmez votre nouvelle adresse email Kahwti';
+  return {
+    to: p.to,
+    toName: p.name,
+    subject,
+    html: layout(
+      subject,
+      `<p>Bonjour ${esc(p.name)},</p>
+<p>Vous avez demandé à utiliser cette adresse pour votre compte Kahwti. Confirmez-la :</p>
+${button(p.link, 'Confirmer cette adresse')}
+<p style="color:#57534e">Ce lien est valable ${p.minutes} minutes. Tant qu’il n’est pas ouvert, votre ancienne adresse reste active.</p>`,
+      'Vous n’avez rien demandé ? Ignorez cet email : rien ne change.',
+    ),
+    text: `Bonjour ${p.name},\n\nConfirmez votre nouvelle adresse email Kahwti (lien valable ${p.minutes} minutes) :\n${p.link}\n\nVous n'avez rien demandé ? Ignorez cet email.`,
+  };
+}
