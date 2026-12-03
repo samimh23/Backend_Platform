@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { categories, devices, diningTables, events, floorAreas, products, staff, syncErrors } from '../../db/schema.js';
+import { categories, devices, diningTables, events, floorAreas, happyHours, products, staff, syncErrors } from '../../db/schema.js';
 import { newId } from '../../shared/ids.js';
 import type { DeviceContext } from '../devices/devices.service.js';
 import { applyProjection } from '../sales/sales.apply.js';
@@ -22,7 +22,7 @@ export interface SyncRepo {
   recordErrors(deviceId: string, errors: SyncErrorRecord[]): Promise<void>;
   /** Updates last seen time and the highest sequence received. */
   touchDevice(deviceId: string, maxSeq: number): Promise<void>;
-  catalogSince(branchId: string, since: Date | null): Promise<Pick<PullResult, 'categories' | 'products'>>;
+  catalogSince(branchId: string, since: Date | null): Promise<Pick<PullResult, 'categories' | 'products' | 'happyHours'>>;
   /** First pull: active staff only. Next pulls: every change, including deactivations. */
   staffSince(branchId: string, since: Date | null): Promise<PullResult['staff']>;
   /** Same rules as the menu: live rows first, then changes incl. deletions. */
@@ -97,7 +97,11 @@ export class DrizzleSyncRepo implements SyncRepo {
       ? and(eq(products.branchId, branchId), gt(products.updatedAt, since))
       : and(eq(products.branchId, branchId), isNull(products.deletedAt));
 
-    const [cats, prods] = await Promise.all([
+    const hhWhere = since
+      ? and(eq(happyHours.branchId, branchId), gt(happyHours.updatedAt, since))
+      : and(eq(happyHours.branchId, branchId), isNull(happyHours.deletedAt));
+
+    const [cats, prods, hours] = await Promise.all([
       this.db
         .select({
           id: categories.id,
@@ -119,14 +123,35 @@ export class DrizzleSyncRepo implements SyncRepo {
           modifierGroups: products.modifierGroups,
           available: products.available,
           sortOrder: products.sortOrder,
+          imageId: products.imageId,
           deletedAt: products.deletedAt,
         })
         .from(products)
         .where(prodWhere),
+      this.db
+        .select({
+          id: happyHours.id,
+          name: happyHours.name,
+          days: happyHours.days,
+          startMinute: happyHours.startMinute,
+          endMinute: happyHours.endMinute,
+          discountBp: happyHours.discountBp,
+          categoryIds: happyHours.categoryIds,
+          active: happyHours.active,
+          deletedAt: happyHours.deletedAt,
+        })
+        .from(happyHours)
+        .where(hhWhere),
     ]);
     return {
       categories: cats.map(({ deletedAt, ...c }) => ({ ...c, deleted: deletedAt !== null })),
       products: prods.map(({ deletedAt, ...p }) => ({ ...p, deleted: deletedAt !== null })),
+      happyHours: hours.map(({ deletedAt, days, categoryIds, ...h }) => ({
+        ...h,
+        days: (days ?? []) as number[],
+        categoryIds: (categoryIds ?? []) as string[],
+        deleted: deletedAt !== null,
+      })),
     };
   }
 

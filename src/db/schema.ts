@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 /*
  * Conventions (see Notion → Data model):
@@ -12,6 +12,7 @@ import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, time
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
 const money = (name: string) => bigint(name, { mode: 'number' });
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 // ── Organization ────────────────────────────────────────────────
 
@@ -189,12 +190,56 @@ export const products = pgTable(
     modifierGroups: jsonb('modifier_groups').notNull().default(sql`'[]'::jsonb`),
     available: boolean('available').notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(0),
+    /** Photo shown on the POS buttons and in the owner menu (product_images). */
+    imageId: uuid('image_id'),
     /** Must be set to now() on EVERY change — the POS pulls "changed since cursor". */
     updatedAt: updatedAt(),
     /** Soft delete: the row stays so the POS learns about the deletion on its next pull. */
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (t) => [index('products_branch_updated_idx').on(t.branchId, t.updatedAt)],
+);
+
+/**
+ * Product photos, small (the owner's browser resizes them to ~600 px before upload).
+ * Never changed: a new photo is a new row, so devices and browsers cache them forever.
+ */
+export const productImages = pgTable('product_images', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  contentType: text('content_type').notNull(),
+  data: bytea('data').notNull(),
+  createdAt: createdAt(),
+});
+
+/**
+ * Happy hours: a lower price at set times (e.g. -20 % on hot drinks, Mon–Fri 15:00–17:00).
+ * The POS applies them itself (offline too) when an item is added.
+ */
+export const happyHours = pgTable(
+  'happy_hours',
+  {
+    id: uuid('id').primaryKey(),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id),
+    name: text('name').notNull(),
+    /** ISO weekdays, 1 = Monday … 7 = Sunday. */
+    days: jsonb('days').notNull().default(sql`'[]'::jsonb`),
+    /** Minutes after midnight, Tunis time; start < end. */
+    startMinute: integer('start_minute').notNull(),
+    endMinute: integer('end_minute').notNull(),
+    /** Discount in basis points (2000 = 20 %). */
+    discountBp: integer('discount_bp').notNull(),
+    /** Empty = the whole menu. */
+    categoryIds: jsonb('category_ids').notNull().default(sql`'[]'::jsonb`),
+    active: boolean('active').notNull().default(true),
+    updatedAt: updatedAt(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [index('happy_hours_branch_updated_idx').on(t.branchId, t.updatedAt)],
 );
 
 // ── Sync ────────────────────────────────────────────────────────

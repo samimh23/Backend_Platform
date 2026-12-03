@@ -12,7 +12,7 @@ import { cashRoutes } from './modules/cash/cash.routes.js';
 import { CashService } from './modules/cash/cash.service.js';
 import { CustomersService, customerAuthRoutes, DrizzleCustomersRepo, type CustomerContext, type CustomersRepo } from './modules/customers/customers.js';
 import { DrizzleCatalogRepo, type CatalogRepo } from './modules/catalog/catalog.repo.js';
-import { catalogRoutes } from './modules/catalog/catalog.routes.js';
+import { catalogRoutes, imageRoutes } from './modules/catalog/catalog.routes.js';
 import { CatalogService } from './modules/catalog/catalog.service.js';
 import { DrizzleDevicesRepo, type DevicesRepo } from './modules/devices/devices.repo.js';
 import { ownerDevicesRoutes } from './modules/devices/devices.owner.routes.js';
@@ -237,6 +237,7 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
   await app.register(devicesRoutes);
   await app.register(ownerDevicesRoutes);
   await app.register(catalogRoutes);
+  await app.register(imageRoutes);
   await app.register(floorRoutes);
   await app.register(salesRoutes);
   await app.register(reportsRoutes);

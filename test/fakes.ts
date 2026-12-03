@@ -9,7 +9,7 @@ import type { AreaRecord, FloorRepo, TableRecord } from '../src/modules/floor/fl
 import type { DeviceContext } from '../src/modules/devices/devices.service.js';
 import { projectEvents, type ProjectionOp } from '../src/modules/sales/sales.projection.js';
 import type { SalesLineRecord, SalesOrderRecord, SalesPaymentRecord, SalesRepo } from '../src/modules/sales/sales.repo.js';
-import type { CatalogRepo, CategoryRecord, ProductRecord } from '../src/modules/catalog/catalog.repo.js';
+import type { CatalogRepo, CategoryRecord, HappyHourRecord, ImageRecord, ProductRecord } from '../src/modules/catalog/catalog.repo.js';
 import type { CashMovementRecord, CashRepo, CashSessionRecord } from '../src/modules/cash/cash.repo.js';
 import type { BusinessRecord, BusinessRepo, UpdateBusinessBody } from '../src/modules/business/business.js';
 import type { DeviceRecord, DeviceSummary, DevicesRepo, NewDevice, PairingCodeRecord, PairingContext } from '../src/modules/devices/devices.repo.js';
@@ -226,6 +226,10 @@ export class FakeSyncRepo implements SyncRepo {
         ...p,
         deleted: deletedAt !== null,
       })),
+      happyHours: pick(this.catalog.happyHours).map(({ branchId: _b, updatedAt: _u, deletedAt, ...h }) => ({
+        ...h,
+        deleted: deletedAt !== null,
+      })),
     };
   }
 }
@@ -238,6 +242,8 @@ export class FakeCatalogRepo implements CatalogRepo {
     { id: v7(), branchId, name: 'Boissons chaudes', color: '#8B5E3C', sortOrder: 1, updatedAt: new Date(0), deletedAt: null },
   ];
   products: (ProductRecord & Stamped)[] = [];
+  happyHours: (HappyHourRecord & Stamped)[] = [];
+  images = new Map<string, ImageRecord>();
 
   constructor(private readonly devices: FakeDevicesRepo) {}
 
@@ -287,6 +293,37 @@ export class FakeCatalogRepo implements CatalogRepo {
   }
   async softDeleteProduct(id: string, now: Date) {
     Object.assign(this.products.find((x) => x.id === id)!, { deletedAt: now, updatedAt: now });
+  }
+  async listHappyHours(b: string) {
+    return this.happyHours
+      .filter((h) => h.branchId === b && !h.deletedAt)
+      .sort((x, y) => x.startMinute - y.startMinute)
+      .map((h) => this.strip(h));
+  }
+  async findHappyHour(id: string) {
+    const h = this.happyHours.find((x) => x.id === id && !x.deletedAt);
+    return h ? this.strip(h) : null;
+  }
+  async insertHappyHour(h: HappyHourRecord, now: Date) {
+    this.happyHours.push({ ...h, updatedAt: now, deletedAt: null });
+  }
+  async updateHappyHour(id: string, changes: Partial<HappyHourRecord>, now: Date) {
+    const h = this.happyHours.find((x) => x.id === id && !x.deletedAt);
+    if (!h) return null;
+    Object.assign(h, changes, { updatedAt: now });
+    return this.strip(h);
+  }
+  async softDeleteHappyHour(id: string, now: Date) {
+    Object.assign(this.happyHours.find((x) => x.id === id)!, { deletedAt: now, updatedAt: now });
+  }
+  async insertImage(img: ImageRecord) {
+    this.images.set(img.id, img);
+  }
+  async findImage(id: string) {
+    return this.images.get(id) ?? null;
+  }
+  async deleteImage(id: string) {
+    this.images.delete(id);
   }
 }
 

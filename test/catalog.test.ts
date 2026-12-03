@@ -129,7 +129,7 @@ describe('owner: menu', () => {
     expect((await req('DELETE', `/v1/owner/categories/${cat.id}`)).json()).toEqual({ ok: true });
 
     const menu = (await req('GET', `/v1/owner/branches/${branchId}/menu`)).json();
-    expect(menu).toEqual({ categories: [], products: [] });
+    expect(menu).toEqual({ categories: [], products: [], happyHours: [] });
     // Deleted things look like they don't exist anymore
     expect((await req('PATCH', `/v1/owner/products/${p.id}`, { price: 1 })).json().error.code).toBe('PRODUCT_NOT_FOUND');
   });

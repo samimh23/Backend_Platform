@@ -64,7 +64,24 @@ const Product = Type.Object({
   modifierGroups: Type.Unknown(),
   available: Type.Boolean(),
   sortOrder: Type.Integer(),
+  /** Photo: GET /v1/images/:imageId (null = none). */
+  imageId: Type.Union([Type.String(), Type.Null()]),
   /** true = removed by the owner → the POS deletes it locally. */
+  deleted: Type.Boolean(),
+});
+
+const HappyHour = Type.Object({
+  id: Type.String(),
+  name: Type.String(),
+  /** ISO weekdays, 1 = Monday. */
+  days: Type.Array(Type.Integer()),
+  /** Minutes after midnight, Tunis time. */
+  startMinute: Type.Integer(),
+  endMinute: Type.Integer(),
+  discountBp: Type.Integer(),
+  /** Empty = the whole menu. */
+  categoryIds: Type.Array(Type.String()),
+  active: Type.Boolean(),
   deleted: Type.Boolean(),
 });
 
@@ -99,6 +116,7 @@ export const PullResult = Type.Object({
   cursor: Type.String(),
   categories: Type.Array(Category),
   products: Type.Array(Product),
+  happyHours: Type.Array(HappyHour),
   staff: Type.Array(StaffMember),
   /** Rooms and tables ("Salle", "Terrasse" → tables 1…12). */
   areas: Type.Array(Area),

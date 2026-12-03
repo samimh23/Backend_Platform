@@ -101,12 +101,52 @@ export const ProductView = Type.Object({
   modifierGroups: Type.Array(ModifierGroupView),
   available: Type.Boolean(),
   sortOrder: Type.Integer(),
+  /** Photo: GET /v1/images/:imageId (null = none). */
+  imageId: Type.Union([Type.String(), Type.Null()]),
 });
 export type ProductView = Static<typeof ProductView>;
+
+// ── Happy hours ─────────────────────────────────────────────────
+
+const Minute = Type.Integer({ minimum: 0, maximum: 1440 });
+
+export const HappyHourBody = Type.Object(
+  {
+    name: Type.String({ minLength: 1, maxLength: 60 }),
+    /** ISO weekdays: 1 = Monday … 7 = Sunday. */
+    days: Type.Array(Type.Integer({ minimum: 1, maximum: 7 }), { minItems: 1, maxItems: 7 }),
+    /** Minutes after midnight, Tunis time (15:30 = 930). */
+    startMinute: Minute,
+    endMinute: Minute,
+    /** Basis points: 2000 = -20 %. */
+    discountBp: Type.Integer({ minimum: 100, maximum: 9000 }),
+    /** Empty = the whole menu. */
+    categoryIds: Type.Array(Type.String({ format: 'uuid' }), { maxItems: 100 }),
+    active: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+export type HappyHourBody = Static<typeof HappyHourBody>;
+
+export const UpdateHappyHourBody = Type.Partial(HappyHourBody, { additionalProperties: false, minProperties: 1 });
+export type UpdateHappyHourBody = Static<typeof UpdateHappyHourBody>;
+
+export const HappyHourView = Type.Object({
+  id: Type.String(),
+  name: Type.String(),
+  days: Type.Array(Type.Integer()),
+  startMinute: Type.Integer(),
+  endMinute: Type.Integer(),
+  discountBp: Type.Integer(),
+  categoryIds: Type.Array(Type.String()),
+  active: Type.Boolean(),
+});
+export type HappyHourView = Static<typeof HappyHourView>;
 
 export const MenuView = Type.Object({
   categories: Type.Array(CategoryView),
   products: Type.Array(ProductView),
+  happyHours: Type.Array(HappyHourView),
 });
 export type MenuView = Static<typeof MenuView>;
 
