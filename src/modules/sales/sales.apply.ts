@@ -29,6 +29,7 @@ export async function applyProjection(tx: Tx, ctx: DeviceContext, ops: Projectio
             openedAt: op.openedAt,
             tableId: op.table?.id ?? null,
             tableName: op.table?.name ?? null,
+            openedBy: op.staffId,
           })
           .onConflictDoNothing();
         break;
@@ -111,6 +112,7 @@ export async function applyProjection(tx: Tx, ctx: DeviceContext, ops: Projectio
             total: op.total,
             itemCount: op.itemCount,
             receiptNumber: op.receiptNumber,
+            closedBy: op.staffId,
           })
           .where(eq(salesOrders.id, op.orderId));
         // Paid: its ingredients leave the stock.

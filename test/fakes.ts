@@ -451,6 +451,8 @@ export class FakeSalesRepo implements SalesRepo {
               tableName: op.table?.name ?? null,
               refundedAt: null,
               refundReason: null,
+              openedBy: op.staffId,
+              closedBy: null,
             });
           break;
         case 'moveTable':
@@ -485,7 +487,15 @@ export class FakeSalesRepo implements SalesRepo {
           if (order) order.paymentMethod = !order.paymentMethod || order.paymentMethod === op.payment.method ? op.payment.method : 'mixed';
           break;
         case 'closeOrder':
-          if (order) Object.assign(order, { status: 'paid', closedAt: op.closedAt, total: op.total, itemCount: op.itemCount, receiptNumber: op.receiptNumber });
+          if (order)
+            Object.assign(order, {
+              status: 'paid',
+              closedAt: op.closedAt,
+              total: op.total,
+              itemCount: op.itemCount,
+              receiptNumber: op.receiptNumber,
+              closedBy: op.staffId,
+            });
           low.push(...(this.stock?.consume(op.orderId, ctx.branchId) ?? []));
           break;
         case 'cancelOrder':

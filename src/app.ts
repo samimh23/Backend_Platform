@@ -28,6 +28,7 @@ import { DrizzleLoyaltyRepo, LoyaltyService, loyaltyRoutes, type LoyaltyRepo } f
 import { ClubService, clubRoutes, DrizzleClubRepo, type ClubRepo } from './modules/loyalty/club.js';
 import { DrizzleRedemptionsRepo, RedemptionsService, redemptionRoutes, type RedemptionsRepo } from './modules/loyalty/redemptions.js';
 import { DrizzleSalesRepo, type SalesRepo } from './modules/sales/sales.repo.js';
+import { ReportsService, reportsRoutes } from './modules/sales/sales.reports.js';
 import { salesRoutes } from './modules/sales/sales.routes.js';
 import { SalesService } from './modules/sales/sales.service.js';
 import { DrizzleStaffRepo, type StaffRepo } from './modules/staff/staff.repo.js';
@@ -62,6 +63,7 @@ export interface Services {
   notifications: NotificationsService;
   passwordResets: PasswordResetService;
   redemptions: RedemptionsService;
+  reports: ReportsService;
   sales: SalesService;
   staff: StaffService;
   stock: StockService;
@@ -169,12 +171,13 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
     auth.refreshTtlDays,
   );
   const stock = new StockService(repos.stock);
+  const cash = new CashService(repos.cash);
   const services: Services = {
     health: new HealthService(repos.health),
     auth: authService,
     account: new AccountService(repos.account, passwords, mail, webUrl, authService, customersService, logError),
     business: new BusinessService(repos.business),
-    cash: new CashService(repos.cash),
+    cash,
     catalog: new CatalogService(repos.catalog),
     club,
     customers: customersService,
@@ -185,6 +188,7 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
     notifications,
     passwordResets: new PasswordResetService(repos.passwordResets, mail, passwords, webUrl, logError),
     redemptions: new RedemptionsService(repos.redemptions, repos.loyalty, undefined, undefined, club),
+    reports: new ReportsService(repos.sales, repos.cash, cash),
     sales,
     staff: new StaffService(repos.staff),
     stock,
@@ -225,6 +229,7 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
   await app.register(catalogRoutes);
   await app.register(floorRoutes);
   await app.register(salesRoutes);
+  await app.register(reportsRoutes);
   await app.register(cashRoutes);
   await app.register(businessRoutes);
   await app.register(staffRoutes);

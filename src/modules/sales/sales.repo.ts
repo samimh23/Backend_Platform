@@ -18,6 +18,8 @@ export interface SalesOrderRecord {
   tableName: string | null;
   refundedAt: Date | null;
   refundReason: string | null;
+  openedBy: string | null;
+  closedBy: string | null;
 }
 
 export interface SalesLineRecord {
@@ -77,6 +79,8 @@ const orderColumns = {
   tableName: salesOrders.tableName,
   refundedAt: salesOrders.refundedAt,
   refundReason: salesOrders.refundReason,
+  openedBy: salesOrders.openedBy,
+  closedBy: salesOrders.closedBy,
 };
 
 export class DrizzleSalesRepo implements SalesRepo {

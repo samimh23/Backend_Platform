@@ -6,7 +6,7 @@ import type { SyncEvent } from '../sync/sync.schema.js';
  * transaction that stores the events, so events and sales never disagree.
  */
 export type ProjectionOp =
-  | { kind: 'openOrder'; orderId: string; type: string; openedAt: Date; table: TableRef | null }
+  | { kind: 'openOrder'; orderId: string; type: string; openedAt: Date; table: TableRef | null; staffId: string | null }
   | { kind: 'moveTable'; orderId: string; table: TableRef | null }
   | {
       kind: 'addLine';
@@ -43,7 +43,15 @@ export type ProjectionOp =
       orderId: string;
       payment: { id: string; method: string; amount: number; tendered: number; changeGiven: number; createdAt: Date };
     }
-  | { kind: 'closeOrder'; orderId: string; closedAt: Date; total: number; itemCount: number; receiptNumber: string | null }
+  | {
+      kind: 'closeOrder';
+      orderId: string;
+      closedAt: Date;
+      total: number;
+      itemCount: number;
+      receiptNumber: string | null;
+      staffId: string | null;
+    }
   | { kind: 'cancelOrder'; orderId: string; closedAt: Date }
   | { kind: 'openCashSession'; sessionId: string; drawerId: string; openingFloat: number; openedAt: Date; staffId: string | null }
   | {
@@ -122,6 +130,7 @@ export function projectEvents(events: SyncEvent[]): { ops: ProjectionOp[]; probl
             type: optStr(p, 'type') ?? 'takeaway',
             openedAt: at,
             table: tableRef(p),
+            staffId: e.staffId ?? null,
           });
           break;
 
@@ -217,6 +226,7 @@ export function projectEvents(events: SyncEvent[]): { ops: ProjectionOp[]; probl
             total: int(p, 'total'),
             itemCount: int(p, 'itemCount', 0),
             receiptNumber: optStr(p, 'receiptNumber'),
+            staffId: e.staffId ?? null,
           });
           break;
 

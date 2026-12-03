@@ -19,6 +19,12 @@ export class CashService {
     return this.views(sessions);
   }
 
+  /** Every drawer session opened in [from, to) — the closings archive of a report. Newest first. */
+  async listRange(owner: OwnerContext, branchId: string, from: Date, to: Date): Promise<CashSessionView[]> {
+    if ((await this.repo.branchTenant(branchId)) !== owner.tenantId) throw CashErrors.branchNotFound();
+    return this.views(await this.repo.listSessions(branchId, { from, to }, 5000));
+  }
+
   async get(owner: OwnerContext, sessionId: string): Promise<CashSessionDetail> {
     const s = await this.repo.findSession(sessionId);
     // Another business's session looks exactly like a missing one.

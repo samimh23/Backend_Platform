@@ -264,6 +264,9 @@ export const salesOrders = pgTable(
     refundedAt: timestamp('refunded_at', { withTimezone: true }),
     refundReason: text('refund_reason'),
     refundApprovedBy: uuid('refund_approved_by'),
+    /** Staff who opened the ticket, and who took the payment (from the events). */
+    openedBy: uuid('opened_by'),
+    closedBy: uuid('closed_by'),
   },
   (t) => [
     index('sales_orders_branch_closed_idx').on(t.branchId, t.closedAt),
