@@ -31,6 +31,13 @@ export const ownerDevicesRoutes: FastifyPluginAsyncTypebox = async (app) => {
     (req) => app.services.devices.listDevices(req.owner, req.params.branchId),
   );
 
+  /** Broken or lost POS: one-time code for the new one (same identity, receipts continue). */
+  app.post(
+    '/v1/owner/devices/:deviceId/replace',
+    { schema: { params: DeviceParams, response: { 200: PairingCodeView } } },
+    (req) => app.services.devices.createReplacementCode(req.owner, req.params.deviceId),
+  );
+
   app.patch(
     '/v1/owner/devices/:deviceId',
     { schema: { params: DeviceParams, body: UpdateDeviceBody, response: { 200: DeviceView } } },

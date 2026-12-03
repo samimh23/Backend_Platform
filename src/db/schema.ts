@@ -143,6 +143,8 @@ export const pairingCodes = pgTable('pairing_codes', {
     .notNull()
     .references(() => branches.id),
   role: text('role', { enum: deviceRoles }).notNull(),
+  /** Code to replace a broken or lost POS: pairing it gives the new one this device's identity. */
+  replacesDeviceId: uuid('replaces_device_id'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   usedAt: timestamp('used_at', { withTimezone: true }),
   createdAt: createdAt(),

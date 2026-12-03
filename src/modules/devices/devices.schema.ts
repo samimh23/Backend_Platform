@@ -22,6 +22,11 @@ export const PairResult = Type.Object({
   branchId: Type.String(),
   /** Secret returned once. The device keeps it in secure storage and sends it as "Authorization: Device <token>". */
   token: Type.String(),
+  /**
+   * Replacement of a broken or lost POS: where the old one stopped. The new POS numbers its
+   * events after lastSeq and its receipts after lastReceiptSeq. Null for a new device.
+   */
+  restore: Type.Union([Type.Object({ lastSeq: Type.Integer(), lastReceiptSeq: Type.Integer() }), Type.Null()]),
 });
 export type PairResult = Static<typeof PairResult>;
 
@@ -51,6 +56,8 @@ export const PairingCodeView = Type.Object({
   code: Type.String(),
   role: Type.String(),
   expiresAt: Type.String(),
+  /** Replacement code: the device the new POS will take the place of. */
+  replacesDeviceId: Type.Union([Type.String(), Type.Null()]),
 });
 export type PairingCodeView = Static<typeof PairingCodeView>;
 

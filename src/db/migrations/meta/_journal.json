@@ -162,6 +162,13 @@
       "when": 1796334478930,
       "tag": "0022_plain_magneto",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796334993443,
+      "tag": "0023_third_korath",
+      "breakpoints": true
     }
   ]
 }

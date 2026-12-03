@@ -49,7 +49,7 @@ export class DevicesService {
   /** Pairs a new device with a one-time code from the owner app. */
   async pair(input: PairBody): Promise<PairResult> {
     const token = newToken();
-    const device = await this.repo.pairWithCode(normalizePairingCode(input.code), (ctx) => ({
+    const outcome = await this.repo.pairWithCode(normalizePairingCode(input.code), (ctx) => ({
       id: newId(),
       tenantId: ctx.tenantId,
       branchId: ctx.branchId,
@@ -59,7 +59,8 @@ export class DevicesService {
       publicKey: input.publicKey,
       tokenHash: hashToken(token),
     }));
-    if (!device) throw DeviceErrors.pairingCodeInvalid();
+    if (!outcome) throw DeviceErrors.pairingCodeInvalid();
+    const { device, replaced } = outcome;
 
     return {
       deviceId: device.id,
@@ -68,6 +69,9 @@ export class DevicesService {
       tenantId: device.tenantId,
       branchId: device.branchId,
       token,
+      restore: replaced
+        ? { lastSeq: replaced.lastSeq, lastReceiptSeq: await this.repo.lastReceiptSeq(device.branchId, device.code) }
+        : null,
     };
   }
 
@@ -96,13 +100,32 @@ export class DevicesService {
     await this.assertBranch(owner, branchId);
     const record = { code: newPairingCode(), branchId, role, expiresAt: new Date(this.now().getTime() + PAIRING_CODE_TTL_MS) };
     await this.repo.createPairingCode(record);
-    return { code: record.code, role, expiresAt: record.expiresAt.toISOString() };
+    return { code: record.code, role, expiresAt: record.expiresAt.toISOString(), replacesDeviceId: null };
+  }
+
+  /**
+   * Broken or lost POS: a code that gives a new POS this device's identity (same T-code,
+   * receipts continue). The old hardware's token stops working once the code is used.
+   */
+  async createReplacementCode(owner: OwnerContext, deviceId: string): Promise<PairingCodeView> {
+    assertOwnerRole(owner);
+    const device = await this.repo.findDevice(deviceId);
+    if (!device || device.tenantId !== owner.tenantId) throw DeviceErrors.deviceNotFound();
+    const record = {
+      code: newPairingCode(),
+      branchId: device.branchId,
+      role: device.role,
+      expiresAt: new Date(this.now().getTime() + PAIRING_CODE_TTL_MS),
+      replacesDeviceId: device.id,
+    };
+    await this.repo.createPairingCode(record);
+    return { code: record.code, role: record.role, expiresAt: record.expiresAt.toISOString(), replacesDeviceId: device.id };
   }
 
   async listPairingCodes(owner: OwnerContext, branchId: string): Promise<PairingCodeView[]> {
     await this.assertBranch(owner, branchId);
     const codes = await this.repo.listActivePairingCodes(branchId, this.now());
-    return codes.map((c) => ({ code: c.code, role: c.role, expiresAt: c.expiresAt.toISOString() }));
+    return codes.map((c) => ({ code: c.code, role: c.role, expiresAt: c.expiresAt.toISOString(), replacesDeviceId: c.replacesDeviceId ?? null }));
   }
 
   async listDevices(owner: OwnerContext, branchId: string): Promise<DeviceView[]> {

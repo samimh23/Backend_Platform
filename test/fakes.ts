@@ -1,5 +1,6 @@
 import { v7 } from 'uuid';
 import { buildApp, type Repos } from '../src/app.js';
+import type { RestoreRepo } from '../src/modules/devices/devices.restore.js';
 import { invoiceNumber, type InvoiceRecord, type InvoicesRepo, type NewInvoice } from '../src/modules/invoices/invoices.js';
 import type { AuthRepo, BranchRecord, NewAccount, RefreshTokenRecord, TenantRecord, UserRecord } from '../src/modules/auth/auth.repo.js';
 import type { PasswordHasher } from '../src/shared/passwords.js';
@@ -43,7 +44,14 @@ type FakeDevice = NewDevice & {
   lanAddresses: string[];
   lanPort: number | null;
 };
-type FakeCode = { role: PairingContext['role']; used: boolean; expired?: boolean; branchId?: string; expiresAt?: Date };
+type FakeCode = {
+  role: PairingContext['role'];
+  used: boolean;
+  expired?: boolean;
+  branchId?: string;
+  expiresAt?: Date;
+  replacesDeviceId?: string | null;
+};
 
 export class FakeDevicesRepo implements DevicesRepo {
   devices: FakeDevice[] = [];
@@ -60,6 +68,16 @@ export class FakeDevicesRepo implements DevicesRepo {
     const c = this.codes.get(code);
     if (!c || c.used || c.expired || (c.expiresAt && c.expiresAt <= new Date())) return null;
     c.used = true;
+    if (c.replacesDeviceId) {
+      const old = this.devices.find((x) => x.id === c.replacesDeviceId);
+      if (!old) return null;
+      const fresh = build({ tenantId: old.tenantId, branchId: old.branchId, role: old.role, deviceNumber: 0 });
+      Object.assign(old, { tokenHash: fresh.tokenHash, publicKey: fresh.publicKey, name: fresh.name, disabled: false, lanAddresses: [], lanPort: null });
+      return {
+        device: { ...fresh, id: old.id, tenantId: old.tenantId, branchId: old.branchId, code: old.code, role: old.role },
+        replaced: { lastSeq: old.lastSeq },
+      };
+    }
     const b = c.branchId ?? branchId;
     const t = (await this.branchTenant(b)) ?? tenantId;
     const d = build({ tenantId: t, branchId: b, role: c.role, deviceNumber: this.devices.filter((x) => x.branchId === b).length + 1 });
@@ -78,7 +96,14 @@ export class FakeDevicesRepo implements DevicesRepo {
       lanAddresses: [],
       lanPort: null,
     });
-    return d;
+    return { device: d, replaced: null };
+  }
+
+  /** Receipt numbers live in the fake sales store. */
+  sales?: { orders: { branchId: string; receiptNumber: string | null }[] };
+  async lastReceiptSeq(branchId: string, code: string) {
+    const re = new RegExp(`^${code}-([0-9]+)$`);
+    return Math.max(0, ...(this.sales?.orders ?? []).filter((o) => o.branchId === branchId).map((o) => Number(re.exec(o.receiptNumber ?? '')?.[1] ?? 0)));
   }
 
   async branchTenant(id: string) {
@@ -87,13 +112,13 @@ export class FakeDevicesRepo implements DevicesRepo {
   }
 
   async createPairingCode(c: PairingCodeRecord) {
-    this.codes.set(c.code, { role: c.role, used: false, branchId: c.branchId, expiresAt: c.expiresAt });
+    this.codes.set(c.code, { role: c.role, used: false, branchId: c.branchId, expiresAt: c.expiresAt, replacesDeviceId: c.replacesDeviceId ?? null });
   }
 
   async listActivePairingCodes(id: string, now: Date) {
     return [...this.codes.entries()]
       .filter(([, c]) => c.branchId === id && !c.used && !c.expired && (!c.expiresAt || c.expiresAt > now))
-      .map(([code, c]) => ({ code, branchId: id, role: c.role, expiresAt: c.expiresAt ?? now }));
+      .map(([code, c]) => ({ code, branchId: id, role: c.role, expiresAt: c.expiresAt ?? now, replacesDeviceId: c.replacesDeviceId ?? null }));
   }
 
   private summary(d: FakeDevice): DeviceSummary {
@@ -1172,6 +1197,7 @@ export function fakeRepos() {
   const devices = new FakeDevicesRepo(auth);
   const catalog = new FakeCatalogRepo(devices);
   const sales = new FakeSalesRepo(devices);
+  devices.sales = sales;
   const staff = new FakeStaffRepo(devices);
   const floor = new FakeFloorRepo(devices);
   const sync = new FakeSyncRepo(devices, catalog, sales, staff, floor);
@@ -1193,6 +1219,7 @@ export function fakeRepos() {
   const account = new FakeAccountRepo(auth, customers, club, notifications);
   const dailySummary = new FakeDailySummaryRepo(auth);
   const invoices = new FakeInvoicesRepo(sales);
+  const restore = fakeRestoreRepo(sales);
   const repos: Repos = {
     health: { ping: async () => {} },
     account,
@@ -1209,6 +1236,7 @@ export function fakeRepos() {
     loyalty,
     notifications,
     passwordResets,
+    restore,
     redemptions,
     sales,
     staff,
@@ -1216,6 +1244,57 @@ export function fakeRepos() {
     sync,
   };
   return { repos, devices, sync, auth, catalog, sales, staff, floor, business, customers, loyalty, redemptions, stock, club, passwordResets, dailySummary, notifications, account, invoices };
+}
+
+/** Open tickets and drawers of a branch, from the fake sales store (same shape as the real repo). */
+function fakeRestoreRepo(sales: FakeSalesRepo): RestoreRepo {
+  return {
+    async open(branchId) {
+      return {
+        openOrders: sales.orders
+          .filter((o) => o.branchId === branchId && o.status === 'open')
+          .map((o) => ({
+            id: o.id,
+            type: o.type,
+            openedAt: o.openedAt.toISOString(),
+            tableId: o.tableId,
+            tableName: o.tableName,
+            lines: sales.lines
+              .filter((l) => l.orderId === o.id)
+              .map((l) => ({
+                id: l.id,
+                productId: l.productId,
+                name: l.name,
+                unitPrice: l.unitPrice,
+                modifiersPrice: l.modifiersPrice,
+                modifiers: l.modifiers,
+                qty: l.qty,
+                vatRateBp: l.vatRateBp,
+                voided: l.voided,
+                discountType: l.discountType,
+                discountValue: l.discountValue,
+                discountReason: l.discountReason,
+                discountApprovedBy: null,
+              })),
+            payments: sales.payments
+              .filter((p) => p.orderId === o.id)
+              .map((p) => ({ id: (p as { id?: string }).id ?? '', method: p.method, amount: p.amount, tendered: p.tendered, changeGiven: p.changeGiven, createdAt: new Date().toISOString() })),
+          })),
+        openCashSessions: sales.cashSessions
+          .filter((s) => s.branchId === branchId && s.status === 'open')
+          .map((s) => ({
+            id: s.id,
+            drawerId: s.drawerDeviceId,
+            openedAt: s.openedAt.toISOString(),
+            openedBy: s.openedBy,
+            openingFloat: s.openingFloat,
+            movements: sales.cashMovements
+              .filter((m) => m.sessionId === s.id)
+              .map((m) => ({ id: m.id, type: m.type, amount: m.amount, reason: m.reason, staffId: m.staffId, createdAt: m.createdAt.toISOString() })),
+          })),
+      };
+    },
+  };
 }
 
 /** Invoices with the same numbering as the real repo (per tenant and year, one per order). */
