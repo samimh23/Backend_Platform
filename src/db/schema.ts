@@ -751,3 +751,63 @@ export const emailChanges = pgTable('email_changes', {
   usedAt: timestamp('used_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
+
+// ── Invoices (factures) ─────────────────────────────────────────
+
+/**
+ * A facture made from a paid ticket, for a business customer (name + matricule fiscal).
+ * Everything is a snapshot taken at issue: a facture never changes after.
+ * Numbered per business and year (F2026-0001), separately from receipts.
+ */
+export const invoices = pgTable(
+  'invoices',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    branchId: uuid('branch_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    number: text('number').notNull(),
+    year: integer('year').notNull(),
+    seq: integer('seq').notNull(),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+    customerName: text('customer_name').notNull(),
+    customerTaxId: text('customer_tax_id').notNull(),
+    customerAddress: text('customer_address'),
+    /** { businessName, taxId, branchName, address, phone } at issue. */
+    seller: jsonb('seller').notNull(),
+    receiptNumber: text('receipt_number'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    paymentMethod: text('payment_method'),
+    /** [{ name, qty, unitPrice, vatRateBp, discount, total }] — TTC, millimes. */
+    lines: jsonb('lines').notNull(),
+    /** [{ rateBp, ht, vat, ttc }] */
+    vat: jsonb('vat').notNull(),
+    totalHt: money('total_ht').notNull(),
+    totalVat: money('total_vat').notNull(),
+    totalTtc: money('total_ttc').notNull(),
+    /** Droit de timbre (0 when not applied). */
+    stamp: money('stamp').notNull().default(0),
+    /** TTC + stamp. */
+    totalDue: money('total_due').notNull(),
+    createdBy: uuid('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('invoices_order_idx').on(t.orderId),
+    uniqueIndex('invoices_tenant_number_idx').on(t.tenantId, t.number),
+    index('invoices_branch_issued_idx').on(t.branchId, t.issuedAt),
+  ],
+);
+
+/** Last invoice number used, per business and year. */
+export const invoiceCounters = pgTable(
+  'invoice_counters',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    year: integer('year').notNull(),
+    lastSeq: integer('last_seq').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.year] })],
+);

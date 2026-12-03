@@ -28,6 +28,7 @@ import { DrizzleLoyaltyRepo, LoyaltyService, loyaltyRoutes, type LoyaltyRepo } f
 import { ClubService, clubRoutes, DrizzleClubRepo, type ClubRepo } from './modules/loyalty/club.js';
 import { DrizzleRedemptionsRepo, RedemptionsService, redemptionRoutes, type RedemptionsRepo } from './modules/loyalty/redemptions.js';
 import { DrizzleSalesRepo, type SalesRepo } from './modules/sales/sales.repo.js';
+import { DrizzleInvoicesRepo, InvoicesService, invoicesRoutes, type InvoicesRepo } from './modules/invoices/invoices.js';
 import { ReportsService, reportsRoutes } from './modules/sales/sales.reports.js';
 import { salesRoutes } from './modules/sales/sales.routes.js';
 import { SalesService } from './modules/sales/sales.service.js';
@@ -59,6 +60,7 @@ export interface Services {
   dailySummary: DailySummaryService;
   devices: DevicesService;
   floor: FloorService;
+  invoices: InvoicesService;
   loyalty: LoyaltyService;
   notifications: NotificationsService;
   passwordResets: PasswordResetService;
@@ -92,6 +94,7 @@ export interface Repos {
   health: HealthRepo;
   account: AccountRepo;
   auth: AuthRepo;
+  invoices: InvoicesRepo;
   business: BusinessRepo;
   cash: CashRepo;
   catalog: CatalogRepo;
@@ -116,6 +119,7 @@ export function reposFromDb(db: Db): Repos {
     account: new DrizzleAccountRepo(db),
     auth: new DrizzleAuthRepo(db),
     business: new DrizzleBusinessRepo(db),
+    invoices: new DrizzleInvoicesRepo(db),
     cash: new DrizzleCashRepo(db),
     catalog: new DrizzleCatalogRepo(db),
     club: new DrizzleClubRepo(db),
@@ -184,6 +188,7 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
     dailySummary: new DailySummaryService(repos.dailySummary, sales, stock, mail, webUrl, logError),
     devices: new DevicesService(repos.devices),
     floor: new FloorService(repos.floor),
+    invoices: new InvoicesService(repos.invoices, sales, repos.sales, repos.business),
     loyalty: new LoyaltyService(repos.loyalty, undefined, notifications, club),
     notifications,
     passwordResets: new PasswordResetService(repos.passwordResets, mail, passwords, webUrl, logError),
@@ -230,6 +235,7 @@ export async function buildApp({ repos, auth, logLevel = 'info', passwordHasher,
   await app.register(floorRoutes);
   await app.register(salesRoutes);
   await app.register(reportsRoutes);
+  await app.register(invoicesRoutes);
   await app.register(cashRoutes);
   await app.register(businessRoutes);
   await app.register(staffRoutes);

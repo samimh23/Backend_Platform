@@ -1,5 +1,6 @@
 import { v7 } from 'uuid';
 import { buildApp, type Repos } from '../src/app.js';
+import { invoiceNumber, type InvoiceRecord, type InvoicesRepo, type NewInvoice } from '../src/modules/invoices/invoices.js';
 import type { AuthRepo, BranchRecord, NewAccount, RefreshTokenRecord, TenantRecord, UserRecord } from '../src/modules/auth/auth.repo.js';
 import type { PasswordHasher } from '../src/shared/passwords.js';
 import type { StaffRecord, StaffRepo } from '../src/modules/staff/staff.repo.js';
@@ -1191,6 +1192,7 @@ export function fakeRepos() {
   sales.notifications = notifications;
   const account = new FakeAccountRepo(auth, customers, club, notifications);
   const dailySummary = new FakeDailySummaryRepo(auth);
+  const invoices = new FakeInvoicesRepo(sales);
   const repos: Repos = {
     health: { ping: async () => {} },
     account,
@@ -1203,6 +1205,7 @@ export function fakeRepos() {
     dailySummary,
     devices,
     floor,
+    invoices,
     loyalty,
     notifications,
     passwordResets,
@@ -1212,7 +1215,39 @@ export function fakeRepos() {
     stock,
     sync,
   };
-  return { repos, devices, sync, auth, catalog, sales, staff, floor, business, customers, loyalty, redemptions, stock, club, passwordResets, dailySummary, notifications, account };
+  return { repos, devices, sync, auth, catalog, sales, staff, floor, business, customers, loyalty, redemptions, stock, club, passwordResets, dailySummary, notifications, account, invoices };
+}
+
+/** Invoices with the same numbering as the real repo (per tenant and year, one per order). */
+export class FakeInvoicesRepo implements InvoicesRepo {
+  rows: Omit<InvoiceRecord, 'orderRefunded'>[] = [];
+  private counters = new Map<string, number>();
+  constructor(private readonly sales: FakeSalesRepo) {}
+  async create(inv: NewInvoice) {
+    if (this.rows.some((r) => r.orderId === inv.orderId)) return null;
+    const key = `${inv.tenantId}:${inv.year}`;
+    const seq = (this.counters.get(key) ?? 0) + 1;
+    this.counters.set(key, seq);
+    this.rows.push({ ...inv, seq, number: invoiceNumber(inv.year, seq) });
+    return this.byId(inv.id);
+  }
+  private live(r: Omit<InvoiceRecord, 'orderRefunded'>): InvoiceRecord {
+    return { ...r, orderRefunded: this.sales.orders.find((o) => o.id === r.orderId)?.status === 'refunded' };
+  }
+  async byOrder(orderId: string) {
+    const r = this.rows.find((x) => x.orderId === orderId);
+    return r ? this.live(r) : null;
+  }
+  async byId(id: string) {
+    const r = this.rows.find((x) => x.id === id);
+    return r ? this.live(r) : null;
+  }
+  async list(branchId: string, from: Date, to: Date) {
+    return this.rows
+      .filter((r) => r.branchId === branchId && r.issuedAt >= from && r.issuedAt < to)
+      .sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime() || b.seq - a.seq)
+      .map((r) => this.live(r));
+  }
 }
 
 /** Fast, NOT secure — only so tests don't spend time on argon2. Auth tests use the real one. */
