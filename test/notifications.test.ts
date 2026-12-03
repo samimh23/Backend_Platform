@@ -190,7 +190,7 @@ describe('notifications', () => {
     });
     const gift = (await bell(leila, 'customer')).items[0]!;
     expect([gift.kind, gift.title, gift.link]).toEqual(['gift', '🎁 Cadeau de Kahwet Sami', `/app/cafes/${owner.branchId}`]);
-    expect(gift.body).toMatch(/^Un express offert · valable jusqu’au \d+ \w+\.$/);
+    expect(gift.body).toMatch(/^Un express offert · valable jusqu’au \d+ \p{L}+\.$/u); // any month, accents included
 
     // The reminder job (server.ts runs it every 10 minutes): once per gift.
     const club = new ClubService(f.repos.club, () => new Date(), new NotificationsService(f.repos.notifications));

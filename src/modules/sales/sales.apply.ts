@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { cashMovements, cashSessions, devices, salesOrderLines, salesOrders, salesPayments } from '../../db/schema.js';
 import type { DeviceContext } from '../devices/devices.service.js';
+import { drizzleRefundStore, reverseLoyaltyForRefund } from '../loyalty/refund.js';
 import { notifyOwnersSql } from '../notifications/notifications.js';
 import { ownerNotices, stockLowNotice, type NoticeLookup } from '../notifications/sales-notices.js';
 import { consumeForOrder, type CrossedLow } from '../stock/stock.js';
@@ -68,12 +69,8 @@ export async function applyProjection(tx: Tx, ctx: DeviceContext, ops: Projectio
           .update(salesOrders)
           .set({ status: 'refunded', refundedAt: op.refundedAt, refundReason: op.reason, refundApprovedBy: op.approvedBy })
           .where(eq(salesOrders.id, op.orderId));
-        // Loyalty points earned with this receipt are taken back.
-        await tx.execute(sql`
-          insert into loyalty_ledger (id, customer_id, branch_id, points, spent, kind, order_id, receipt_number, created_at)
-          select gen_random_uuid(), customer_id, branch_id, -points, -spent, 'refund', order_id, receipt_number, ${op.refundedAt.toISOString()}::timestamptz
-          from loyalty_ledger where order_id = ${op.orderId} and kind = 'earn'
-          on conflict do nothing`);
+        // Loyalty: the ticket is undone (points earned back, reward points and gifts returned, milestones checked).
+        await reverseLoyaltyForRefund(drizzleRefundStore(tx), op.orderId, op.refundedAt);
         break;
 
       case 'discountLines':

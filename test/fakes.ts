@@ -25,6 +25,7 @@ import type { NewNotification, NotificationsRepo, RecipientKind } from '../src/m
 import { ownerNotices, stockLowNotice } from '../src/modules/notifications/sales-notices.js';
 import { todayInTunis } from '../src/modules/sales/sales.service.js';
 import { crossedLow, type CrossedLow } from '../src/modules/stock/stock.js';
+import { reverseLoyaltyForRefund, type LoyaltyRefundStore } from '../src/modules/loyalty/refund.js';
 
 /** In-memory repos: test HTTP + services without Postgres. */
 
@@ -399,12 +400,15 @@ export class FakeSalesRepo implements SalesRepo {
   loyalty?: FakeLoyaltyRepo;
   stock?: FakeStockRepo;
   notifications?: FakeNotificationsRepo;
+  refundStore?: LoyaltyRefundStore;
+  private refunds: { orderId: string; at: Date }[] = [];
   cashCodes = new Map<string, string>();
   constructor(private readonly devices: FakeDevicesRepo) {}
 
   /** Same notices as the real apply (sales.apply.ts). */
   async apply(ctx: DeviceContext, ops: ProjectionOp[]) {
     const low = this.applyOps(ctx, ops);
+    for (const r of this.refunds.splice(0)) if (this.refundStore) await reverseLoyaltyForRefund(this.refundStore, r.orderId, r.at);
     const notices = [
       ...(await ownerNotices(ops, ctx.branchId, {
         line: async (id) => {
@@ -467,7 +471,7 @@ export class FakeSalesRepo implements SalesRepo {
               this.payments.push({ id: p.id, orderId: op.orderId, method: p.method, amount: p.amount, tendered: 0, changeGiven: 0 } as SalesPaymentRecord);
           }
           if (order) Object.assign(order, { status: 'refunded', refundedAt: op.refundedAt, refundReason: op.reason });
-          this.loyalty?.takeBack(op.orderId, op.refundedAt);
+          this.refunds.push({ orderId: op.orderId, at: op.refundedAt });
           break;
         case 'discountLines':
           for (const d of op.lines) {
@@ -648,7 +652,7 @@ type LedgerRow = {
   customerId: string;
   branchId: string;
   points: number;
-  kind: 'earn' | 'redeem' | 'refund' | 'bonus';
+  kind: 'earn' | 'redeem' | 'refund' | 'bonus' | 'redeem_back';
   /** Millimes paid (earn), taken back on refund. */
   spent?: number;
   orderId: string | null;
@@ -706,12 +710,6 @@ export class FakeLoyaltyRepo implements LoyaltyRepo {
     if (this.ledger.some((l) => l.orderId === e.orderId && l.kind === 'earn')) return false;
     this.ledger.push({ ...e, kind: 'earn', rewardName: null, createdAt: new Date() });
     return true;
-  }
-  takeBack(orderId: string, at: Date) {
-    const earn = this.ledger.find((l) => l.orderId === orderId && l.kind === 'earn');
-    if (earn && !this.ledger.some((l) => l.orderId === orderId && l.kind === 'refund')) {
-      this.ledger.push({ ...earn, points: -earn.points, spent: -(earn.spent ?? 0), kind: 'refund', createdAt: at });
-    }
   }
   async spentBetween(customerId: string, branchId: string, from: Date, to: Date) {
     return this.ledger
@@ -1031,6 +1029,45 @@ export class FakeDailySummaryRepo implements DailySummaryRepo {
   }
 }
 
+/** Same rules as the real refund (loyalty/refund.ts), on the in-memory stores. */
+export function fakeRefundStore(loyalty: FakeLoyaltyRepo, club: FakeClubRepo): LoyaltyRefundStore {
+  return {
+    async earnOf(orderId) {
+      const e = loyalty.ledger.find((l) => l.orderId === orderId && l.kind === 'earn');
+      return e ? { customerId: e.customerId, branchId: e.branchId, points: e.points, spent: e.spent ?? 0, receiptNumber: e.receiptNumber, createdAt: e.createdAt } : null;
+    },
+    async insertOnce(e) {
+      if (e.orderId && e.kind !== 'redeem' && loyalty.ledger.some((l) => l.orderId === e.orderId && l.kind === e.kind)) return false;
+      loyalty.ledger.push({ ...e });
+      return true;
+    },
+    async redeemedOn(orderId) {
+      return loyalty.ledger
+        .filter((l) => l.orderId === orderId && l.kind === 'redeem')
+        .map((l) => ({ customerId: l.customerId, branchId: l.branchId, points: -l.points, rewardName: l.rewardName }));
+    },
+    async releaseGifts(orderId, now) {
+      for (const g of club.gifts) if (g.orderId === orderId && g.expiresAt > now) Object.assign(g, { usedAt: null, orderId: null });
+    },
+    program: (branchId) => loyalty.program(branchId),
+    spentBetween: (c, b, from, to) => loyalty.spentBetween(c, b, from, to),
+    async awards(customerId, branchId, month) {
+      return [...loyalty.milestoneAwards]
+        .map((k) => k.split('|'))
+        .filter(([c, b, , m]) => c === customerId && b === branchId && m === month)
+        .map(([, , id]) => id!);
+    },
+    async removeAward(customerId, branchId, milestoneId, month) {
+      loyalty.milestoneAwards.delete([customerId, branchId, milestoneId, month].join('|'));
+    },
+    async removeUnusedMilestoneGift(customerId, branchId, milestoneId, since) {
+      club.gifts = club.gifts.filter(
+        (g) => !(g.customerId === customerId && g.branchId === branchId && g.milestoneId === milestoneId && g.createdAt >= since && !g.usedAt),
+      );
+    },
+  };
+}
+
 export function fakeRepos() {
   const auth = new FakeAuthRepo();
   const devices = new FakeDevicesRepo(auth);
@@ -1048,6 +1085,7 @@ export function fakeRepos() {
   const redemptions = new FakeRedemptionsRepo(loyalty, customers);
   const club = new FakeClubRepo(devices, customers, loyalty, sales, auth);
   redemptions.club = club;
+  sales.refundStore = fakeRefundStore(loyalty, club);
   const stock = new FakeStockRepo(devices, catalog, sales);
   sales.stock = stock;
   const passwordResets = new FakePasswordResetRepo(auth, customers);

@@ -133,15 +133,20 @@ describe('loyalty milestones', () => {
     ]);
   });
 
-  it('a refund lowers the month; going over again the same month gives nothing twice; a new month starts again', async () => {
+  it('a refund lowers the month and takes back the milestone it no longer reaches; reaching it again gives it again; a new month starts again', async () => {
     await save(program);
     const r = await receipt(120_000);
     expect((await as(leila, 'POST', '/v1/customer/claims', { code: r.code })).json().bonuses).toEqual(['+50 points']);
     await as(`Device ${pos.token}`, 'POST', '/v1/sync/push', {
       events: [ev('order.refunded', r.orderId, { reason: 'error', payments: [{ paymentId: v7(), method: 'cash', amount: -120_000 }] })],
     });
-    expect((await as(leila, 'GET', `/v1/customer/points/${owner.branchId}`)).json().monthSpent).toBe(0);
-    expect((await claim(110_000)).bonuses).toEqual([]); // already given this month
+    const after = (await as(leila, 'GET', `/v1/customer/points/${owner.branchId}`)).json();
+    expect(after.monthSpent).toBe(0);
+    expect(after.balance).toBe(0); // the +50 bonus was taken back with the ticket
+    expect(after.history.find((h: { points: number }) => h.points === -50)).toMatchObject({ kind: 'bonus', points: -50, rewardName: 'Palier 100.000 DT annulé (ticket remboursé)' });
+    // Really spending 100 DT again this month earns it again — once.
+    expect((await claim(110_000)).bonuses).toEqual(['+50 points']);
+    expect((await claim(20_000)).bonuses).toEqual([]);
 
     // Everything so far happened "last month".
     for (const l of f.loyalty.ledger) l.createdAt = new Date(l.createdAt.getTime() - 40 * 86_400_000);

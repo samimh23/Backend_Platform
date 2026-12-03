@@ -487,8 +487,8 @@ export const loyaltyLedger = pgTable(
     branchId: uuid('branch_id').notNull(),
     /** + earned, − spent or taken back. */
     points: integer('points').notNull(),
-    /** earn | redeem | refund | bonus (milestone) */
-    kind: text('kind', { enum: ['earn', 'redeem', 'refund', 'bonus'] }).notNull(),
+    /** earn | redeem | refund | bonus (milestone, − when taken back) | redeem_back (reward points given back on a refund) */
+    kind: text('kind', { enum: ['earn', 'redeem', 'refund', 'bonus', 'redeem_back'] }).notNull(),
     /** Millimes paid on the receipt (earn; negative on refund) — for monthly milestones. */
     spent: integer('spent').notNull().default(0),
     /** The receipt the points come from (earn / refund). One claim per receipt. */
